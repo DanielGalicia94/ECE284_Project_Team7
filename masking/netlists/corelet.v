@@ -47,7 +47,7 @@ assign l0_rd = inst[3];
 assign l0_wr = inst[2];
 
 
-
+// l0_en #(.bw(bw), .row(row)) l0_inst ( //for the modified code
 l0 #(.bw(bw), .row(row)) l0_inst (
         .clk(clk),
         .in(l0_in),
@@ -56,7 +56,8 @@ l0 #(.bw(bw), .row(row)) l0_inst (
         .wr(l0_wr),
         .o_full(),
         .reset(reset),
-        .o_ready(l0_valid)
+        .o_ready(l0_valid),
+        //.row_enable(row_enable)   // this is made for the midified code
 );
 
 mac_array #(.bw(bw), .psum_bw(bw_psum), .col(col), .row(row)) mac_array_instance (
@@ -71,6 +72,7 @@ mac_array #(.bw(bw), .psum_bw(bw_psum), .col(col), .row(row)) mac_array_instance
         .valid(fifo_wr)
 );
 
+// ofifo_en #(.bw(bw_psum), .col(col)) ofifo_inst (   // for the modified code
 ofifo #(.bw(bw_psum), .col(col)) ofifo_inst (
         .clk(clk),
         .reset(reset),
@@ -78,7 +80,8 @@ ofifo #(.bw(bw_psum), .col(col)) ofifo_inst (
         .wr(fifo_wr),
         .rd(fifo_rd),
         .o_valid(fifo_valid),
-        .out(fifo_out)
+        .out(fifo_out),
+        //.col_enable(col_enable)                 // this is made for the midified code
 );
 
 sfp #(.col(col), .psum_bw(bw_psum))sfp_inst (

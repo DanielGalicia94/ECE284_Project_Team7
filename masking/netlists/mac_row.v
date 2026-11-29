@@ -23,6 +23,7 @@ module mac_row (clk, out_s, in_w, in_n, valid, inst_w, reset, row_enable, col_en
   
   genvar i;
   for (i=1; i < col+1 ; i=i+1) begin : col_num
+      // mac_tile_zg #(.bw(bw), .psum_bw(psum_bw)) mac_tile_instance ( //uncoment this to use the zero gate 
       mac_tile #(.bw(bw), .psum_bw(psum_bw)) mac_tile_instance (
           .clk(clk),
           .reset(reset),

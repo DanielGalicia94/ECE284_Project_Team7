@@ -11,9 +11,6 @@ parameter len_onij = 16;
 parameter col = 8;
 parameter row = 8;
 parameter len_nij = 36;
-//parameters for psum write back. 512: Accumulation   1024: ReLU
-parameter ACC_BASE  = 512;
-parameter RELU_BASE = 1024;
 
 reg clk = 0;
 reg reset = 1;
@@ -35,8 +32,8 @@ reg CEN_pmem_q = 1;
 reg WEN_pmem_q = 1;
 reg [10:0] A_pmem_q = 0;
 reg ofifo_rd_q = 0;
-reg relu_q = 0;
-reg first_acc_q = 0;
+reg ififo_wr_q = 0;
+reg ififo_rd_q = 0;
 reg l0_rd_q = 0;
 reg l0_wr_q = 0;
 reg execute_q = 0;
@@ -50,8 +47,8 @@ reg [psum_bw*col-1:0] answer;
 
 
 reg ofifo_rd;
-reg relu;
-reg first_acc;
+reg ififo_wr;
+reg ififo_rd;
 reg l0_rd;
 reg l0_wr;
 reg execute;
@@ -77,8 +74,8 @@ assign inst_q[19]   = CEN_xmem_q;
 assign inst_q[18]   = WEN_xmem_q;
 assign inst_q[17:7] = A_xmem_q;
 assign inst_q[6]   = ofifo_rd_q;
-assign inst_q[5]   = relu_q; //borrow for relu
-assign inst_q[4]   = first_acc_q; //borrow for first accumulation
+assign inst_q[5]   = ififo_wr_q;
+assign inst_q[4]   = ififo_rd_q;
 assign inst_q[3]   = l0_rd_q;
 assign inst_q[2]   = l0_wr_q;
 assign inst_q[1]   = execute_q; 
@@ -89,8 +86,8 @@ core  #(.bw(bw), .col(col), .row(row)) core_instance (
 	.clk(clk), 
 	.inst(inst_q),
 	.ofifo_valid(ofifo_valid),
-    .D_xmem(D_xmem_q), 
-    .sfp_out(sfp_out), 
+        .D_xmem(D_xmem_q), 
+        .sfp_out(sfp_out), 
 	.reset(reset)); 
 
 
@@ -102,8 +99,8 @@ initial begin
   WEN_xmem = 1;
   A_xmem   = 0;
   ofifo_rd = 0;
-  relu = 0;
-  first_acc = 0;
+  ififo_wr = 0;
+  ififo_rd = 0;
   l0_rd    = 0;
   l0_wr    = 0;
   execute  = 0;
@@ -113,7 +110,6 @@ initial begin
   $dumpvars(0,core_tb);
 
   x_file = $fopen("activation_tile0.txt", "r");
-  acc_file = $fopen("acc_address.txt", "r");
   // Following three lines are to remove the first three comment lines of the file
   x_scan_file = $fscanf(x_file,"%s", captured_data);
   x_scan_file = $fscanf(x_file,"%s", captured_data);
@@ -203,26 +199,13 @@ initial begin
 
 
     /////// Kernel data writing to L0 ///////
-    A_xmem = 11'b10000000000;
-    
-    for (t=0; t<col+1; t=t+1) begin
-        #0.5 clk = 1'b0;
-        if (t<col) begin CEN_xmem = 0; WEN_xmem = 1; if (t>0) A_xmem = A_xmem + 1; end
-        else       begin CEN_xmem = 1; end
-        if (t>0)   begin l0_wr = 1'b1; end
-        #0.5 clk = 1'b1;
-    end
-    #0.5 clk = 1'b0; l0_wr = 0; CEN_xmem = 1; A_xmem = 0;
-    #0.5 clk = 1'b1;
+    ...
     /////////////////////////////////////
 
 
 
     /////// Kernel loading to PEs ///////
-    for (t=0; t<col; t=t+1) begin
-        #0.5 clk = 1'b0; l0_rd = 1; load = 1;
-        #0.5 clk = 1'b1;
-    end
+    ...
     /////////////////////////////////////
   
 
@@ -241,34 +224,13 @@ initial begin
 
 
     /////// Activation data writing to L0 ///////
-    A_xmem = 11'b00000000000;
-    
-    for (t=0; t<len_nij+1; t=t+1) begin
-        #0.5 clk = 1'b0;
-        if (t<len_nij) begin CEN_xmem = 0; WEN_xmem = 1; if (t>0) A_xmem = A_xmem + 1; end
-        else       begin CEN_xmem = 1; end
-        if (t>0)   begin l0_wr = 1'b1; end
-        #0.5 clk = 1'b1;
-    end
-    #0.5 clk = 1'b0; l0_wr = 0; CEN_xmem = 1; A_xmem = 0;
-    #0.5 clk = 1'b1;
+    ...
     /////////////////////////////////////
 
 
 
     /////// Execution ///////
-    for (t=0; t<len_nij; t=t+1) begin
-        #0.5 clk = 1'b0; l0_rd = 1; execute = 1;
-        #0.5 clk = 1'b1;
-    end
-    
-        #0.5 clk = 1'b0; l0_rd = 0; execute = 0;
-        #0.5 clk = 1'b1;
-        
-    for (i=0; i<row+col+2; i=i+1) begin
-      #0.5 clk = 1'b0;
-      #0.5 clk = 1'b1;
-    end
+    ...
     /////////////////////////////////////
 
 
@@ -276,12 +238,7 @@ initial begin
     //////// OFIFO READ ////////
     // Ideally, OFIFO should be read while execution, but we have enough ofifo
     // depth so we can fetch out after execution.
-    for (t=0; t<len_nij; t=t+1) begin
-        #0.5 clk = 1'b0; ofifo_rd = 1; CEN_pmem = 0; WEN_pmem = 0; A_pmem = kij*len_nij + t;
-        #0.5 clk = 1'b1;
-    end
-    #0.5 clk = 1'b0; ofifo_rd = 0; CEN_pmem = 1; WEN_pmem = 1; A_pmem = 0;
-    #0.5 clk = 1'b1;
+    ...
     /////////////////////////////////////
 
 
@@ -318,33 +275,27 @@ initial begin
          error = 1;
        end
     end
-    
-    if (i<len_onij) begin
-        //Accumulation
-        for (j=0; j<len_kij+1; j=j+1) begin 
-            #0.5 clk = 1'b0;   
-            if (j<len_kij) begin CEN_pmem = 0; WEN_pmem = 1; acc_scan_file = $fscanf(acc_file,"%11b", A_pmem); end
-            else  begin CEN_pmem = 1; WEN_pmem = 1; end
-    
-            if (j>0)  acc = 1;
-            if (j==1) first_acc = 1; else first_acc = 0;
-            #0.5 clk = 1'b1;   
-        end
-        //write back to psum
-        #0.5 clk = 1'b0; acc = 0; first_acc = 0; CEN_pmem = 0; WEN_pmem = 0; A_pmem = ACC_BASE + i;
-        #0.5 clk = 1'b1; 
-        //relu
-        #0.5 clk = 1'b0; CEN_pmem = 1; WEN_pmem = 1; relu = 1;
-        #0.5 clk = 1'b1; 
-        //write back
-        #0.5 clk = 1'b0; relu = 0; CEN_pmem = 0; WEN_pmem = 0; A_pmem = RELU_BASE + i;
-        #0.5 clk = 1'b1; 
-    
-        #0.5 clk = 1'b0; CEN_pmem = 1; WEN_pmem = 1; A_pmem = 0;
-        #0.5 clk = 1'b1; 
+   
+ 
+    #0.5 clk = 1'b0; reset = 1;
+    #0.5 clk = 1'b1;  
+    #0.5 clk = 1'b0; reset = 0; 
+    #0.5 clk = 1'b1;  
+
+    for (j=0; j<len_kij+1; j=j+1) begin 
+
+      #0.5 clk = 1'b0;   
+        if (j<len_kij) begin CEN_pmem = 0; WEN_pmem = 1; acc_scan_file = $fscanf(acc_file,"%11b", A_pmem); end
+                       else  begin CEN_pmem = 1; WEN_pmem = 1; end
+
+        if (j>0)  acc = 1;  
+      #0.5 clk = 1'b1;   
     end
-  end  
-    
+
+    #0.5 clk = 1'b0; acc = 0;
+    #0.5 clk = 1'b1; 
+  end
+
 
   if (error == 0) begin
   	$display("############ No error detected ##############"); 
@@ -375,8 +326,8 @@ always @ (posedge clk) begin
    A_xmem_q   <= A_xmem;
    ofifo_rd_q <= ofifo_rd;
    acc_q      <= acc;
-   relu_q <= relu;
-   first_acc_q <= first_acc;
+   ififo_wr_q <= ififo_wr;
+   ififo_rd_q <= ififo_rd;
    l0_rd_q    <= l0_rd;
    l0_wr_q    <= l0_wr ;
    execute_q  <= execute;
@@ -385,6 +336,10 @@ end
 
 
 endmodule
+
+
+
+
 
 
 
